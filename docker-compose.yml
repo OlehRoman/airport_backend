@@ -1,0 +1,63 @@
+services:
+    db:
+        image: postgres:15
+        container_name: airport_db_container
+        restart: always
+        env_file:
+            - .env
+        environment:
+            POSTGRES_DB: ${POSTGRES_DB}
+            POSTGRES_USER: ${POSTGRES_USER}
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+        ports:
+            - "${POSTGRES_PORT}:5432"
+        volumes:
+            - postgres_data:/var/lib/postgresql/data
+        healthcheck:
+            test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+            interval: 5s
+            timeout: 5s
+            retries: 5
+            start_period: 10s
+
+    redis:
+        image: redis:7-alpine
+        container_name: airport_redis_container
+        restart: always
+        ports:
+            - "6379:6379"
+
+    backend:
+        build: .
+        container_name: airport_backend_container
+        command: python manage.py runserver 0.0.0.0:8000
+        volumes:
+            - .:/app
+        ports:
+            - "8000:8000"
+        env_file:
+            - .env
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_started
+
+    celery:
+        build: .
+        container_name: airport_worker_container
+        command: celery -A config worker -l INFO
+        volumes:
+            - .:/app
+        env_file:
+            - .env
+        depends_on:
+            db:
+                condition: service_healthy
+            redis:
+                condition: service_started
+            backend:
+                condition: service_started
+
+volumes:
+    postgres_data:
